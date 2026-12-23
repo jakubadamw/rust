@@ -276,6 +276,10 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
     ) -> Result<(), SelectionError<'tcx>> {
         debug!(?stack.obligation);
 
+        if stack.obligation.param_env.is_empty() {
+            return Ok(());
+        }
+
         let bounds = stack
             .obligation
             .param_env
@@ -283,17 +287,14 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
             .trait_clauses(self.tcx())
             // Micro-optimization: filter out predicates with different polarities.
             .with_polarity(stack.obligation.predicate.polarity())
+            // Micro-optimization: filter out predicates relating to different traits.
+            .for_trait(stack.obligation.predicate.def_id())
             .iter();
 
         let drcx = DeepRejectCtxt::relate_rigid_rigid(self.tcx());
         let obligation_args = stack.obligation.predicate.skip_binder().trait_ref.args;
         // Keep only those bounds which may apply, and propagate overflow if it occurs.
         for bound in bounds {
-            // Micro-optimization: filter out predicates relating to different traits.
-            if bound.def_id() != stack.obligation.predicate.def_id() {
-                continue;
-            }
-
             let bound_trait_ref = bound.map_bound(|t| t.trait_ref);
             if !drcx.args_may_unify(obligation_args, bound_trait_ref.skip_binder().args) {
                 continue;
